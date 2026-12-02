@@ -11,7 +11,10 @@ jobs:
         with: { python-version: "3.12" }
       - run: sudo apt-get update && sudo apt-get install -y libxcb-cursor0 libegl1 libxkbcommon-x11-0
       - run: pip install -r requirements.txt
-      - run: ./packaging/build_deb.sh "${GITHUB_REF_NAME#v}"
+      - run: |
+          VER="${GITHUB_REF_NAME#v}"
+          case "$VER" in [0-9]*) ;; *) VER=1.0.0 ;; esac
+          ./packaging/build_deb.sh "$VER"
       - uses: actions/upload-artifact@v4
         with: { name: markshot-deb, path: dist/*.deb }
   windows:
