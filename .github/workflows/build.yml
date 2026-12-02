@@ -1,0 +1,27 @@
+name: build-installers
+on:
+  push: { tags: ["v*"] }
+  workflow_dispatch:
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: sudo apt-get update && sudo apt-get install -y libxcb-cursor0 libegl1 libxkbcommon-x11-0
+      - run: pip install -r requirements.txt
+      - run: ./packaging/build_deb.sh "${GITHUB_REF_NAME#v}"
+      - uses: actions/upload-artifact@v4
+        with: { name: markshot-deb, path: dist/*.deb }
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: choco install innosetup -y
+      - run: pip install -r requirements.txt
+      - run: ./packaging/build_windows.ps1
+      - uses: actions/upload-artifact@v4
+        with: { name: markshot-windows, path: dist/Markshot-Setup.exe }
