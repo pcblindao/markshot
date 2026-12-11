@@ -82,8 +82,55 @@ def self_command():
 
 
 # ---------------------------------------------------------------- captura ----
+def portal_app_id():
+    """Id com que o xdg-desktop-portal reconhece este processo (vem do escopo systemd,
+    ex.: app-gnome-markshot-1234.scope -> "markshot"). Mesma regra do xdg-desktop-portal."""
+    try:
+        with open("/proc/self/cgroup") as f:
+            unit = f.read().strip().splitlines()[-1].rsplit("/", 1)[-1]
+    except (OSError, IndexError):
+        return ""
+    if not unit.startswith("app-"):
+        return ""
+    m = (re.match(r"^app-(?:[A-Za-z0-9]+-)?(.+?)(?:-[A-Za-z0-9]*)(?:\.scope|\.slice)$", unit)
+         or re.match(r"^app-(?:[A-Za-z0-9]+-)?(.+?)(?:@[A-Za-z0-9]*)?(?:\.service|\.slice)$", unit))
+    if not m:
+        return ""
+    return re.sub(r"\\x([0-9a-fA-F]{2})", lambda x: chr(int(x.group(1), 16)), m.group(1))
+
+
+def grant_screenshot_permission():
+    """GNOME só faz captura silenciosa (interactive=False) para apps autorizados na
+    PermissionStore; sem autorização ele tenta abrir um diálogo que falha e nega (código 2).
+    Autoriza o id atual deste processo e o id padrão "markshot"."""
+    from PySide6.QtDBus import QDBusConnection, QDBusMessage
+    bus = QDBusConnection.sessionBus()
+    for app_id in {"markshot", portal_app_id()}:
+        msg = QDBusMessage.createMethodCall(
+            "org.freedesktop.impl.portal.PermissionStore",
+            "/org/freedesktop/impl/portal/PermissionStore",
+            "org.freedesktop.impl.portal.PermissionStore", "SetPermission")
+        msg.setArguments(["screenshot", True, "screenshot", app_id, ["yes"]])
+        bus.call(msg)
+
+
+_permission_granted = False
+
+
 def portal_grab():
     """Wayland: pede a captura ao xdg-desktop-portal (via QtDBus)."""
+    global _permission_granted
+    if not _permission_granted:
+        grant_screenshot_permission()
+        _permission_granted = True
+    pix = _portal_request()
+    if pix is None:                    # permissão pode ter sido apagada: autoriza e tenta de novo
+        grant_screenshot_permission()
+        pix = _portal_request()
+    return pix
+
+
+def _portal_request():
     from PySide6.QtDBus import QDBusConnection, QDBusMessage
     bus = QDBusConnection.sessionBus()
     sender = bus.baseService().lstrip(":").replace(".", "_")
