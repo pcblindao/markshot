@@ -355,8 +355,13 @@ class Overlay(QWidget):
         p.end()
         crop = QRect(round(self.sel.x() * k), round(self.sel.y() * k),
                      round(self.sel.width() * k), round(self.sel.height() * k))
+        result = img.copy(crop)
+        # Wayland só aceita mudar a área de transferência enquanto o app tem uma janela
+        # com foco: copiar ANTES de fechar o overlay, senão a cópia é ignorada.
+        QGuiApplication.clipboard().setImage(result)
+        QGuiApplication.processEvents()
         self.close()
-        self.on_result(img.copy(crop))
+        self.on_result(result)
         self.done.emit()
 
     def run_selftest(self):
@@ -643,6 +648,8 @@ class Daemon(QObject):
         self.apply_hotkeys()
 
     def apply_hotkeys(self):
+        if os.environ.get("MARKSHOT_SELFTEST"):
+            return []                  # teste não pode reapontar os atalhos do sistema
         mapping = {"capture": get("hk_capture"), "edit": get("hk_edit")}
         if IS_WIN:
             return self.win_keys.register(mapping)
@@ -672,7 +679,7 @@ class Daemon(QObject):
         self.overlay.done.connect(lambda: setattr(self, "overlay", None))
 
     def on_result(self, img):
-        QGuiApplication.clipboard().setImage(img)
+        # a imagem já foi para a área de transferência em Overlay.finish()
         path = ""
         if get("save_file"):
             path = os.path.join(screenshots_dir(), time.strftime("markshot-%Y%m%d-%H%M%S.png"))
@@ -727,6 +734,8 @@ def main():
     QLocalServer.removeServer(name)
     server = QLocalServer()
     server.listen(name)
+    if "--selftest" in args:
+        os.environ["MARKSHOT_SELFTEST"] = "1"
     daemon = Daemon()
 
     def on_conn():
